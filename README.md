@@ -35,8 +35,6 @@ en **gráfico** o en ambos a la vez.
 [![Abrir en el Marketplace](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=pqrs&repository=ha-mareas-ihm&category=integration)
 
 1. **Ajustes → Marketplace**, busca «Mareas IHM» y pulsa **Instalar**.
-   Si aún no está en el catálogo: menú ⋮ → **Repositorios personalizados**,
-   pega `https://github.com/pqrs/ha-mareas-ihm`, tipo *Integración*.
 2. Se abre directamente el asistente de configuración. Elige el puerto.
 
 ### Manual
