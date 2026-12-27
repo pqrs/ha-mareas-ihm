@@ -36,9 +36,7 @@ for the **day** or the **month**, as **text**, as a **chart**, or both.
 [![Open in the Marketplace](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=pqrs&repository=ha-mareas-ihm&category=integration)
 
 1. Go to **Settings → Marketplace**, search for "Mareas IHM" and click
-   **Install**. If it is not in the catalog yet: ⋮ menu → **Custom
-   repositories**, paste `https://github.com/pqrs/ha-mareas-ihm` and choose
-   type *Integration*.
+   **Install**.
 2. The setup wizard opens straight away. Choose the port.
 
 ### Manual
