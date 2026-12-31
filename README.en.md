@@ -66,14 +66,21 @@ Options (the integration's **Configure** button):
 
 ```yaml
 type: custom:mareas-card
-puerto: <device id>      # optional; defaults to the first port
-vista: dia               # dia (day) | mes (month)
-mostrar: ambos           # ambos (both) | texto (text) | grafico (chart)
-selector_puerto: true    # drop-down to switch ports
-titulo: Tides            # optional
+harbor: <device id>      # optional; defaults to the first harbor
+view: day                # day | month
+show: both               # both | text | chart
+layout: text_below       # text_below | text_right
+harbor_selector: true    # drop-down to switch harbors
+title: Tides             # optional
 ```
 
-The option names are in Spanish; the values are shown in brackets above.
+- `layout` only applies with `show: both`. If the card is too narrow for two
+  columns, the text is placed below the chart.
+- The `harbor_selector` drop-down appears when more than one harbor is
+  configured in the integration.
+- The Spanish names from version 1.0 (`puerto`, `vista`, `mostrar`…) still
+  work; the visual editor changes them to the new ones when you save.
+
 You can also add the card from **Edit dashboard → Add card → Mareas** and
 set it up with the visual editor. Tap a day in the month table to see it
 in detail.

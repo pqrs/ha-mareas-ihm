@@ -63,12 +63,20 @@ Opciones (botón **Configurar** de la integración):
 
 ```yaml
 type: custom:mareas-card
-puerto: <id del dispositivo>   # opcional; por defecto, el primero
-vista: dia                     # dia | mes
-mostrar: ambos                 # ambos | texto | grafico
-selector_puerto: true          # desplegable para cambiar de puerto
-titulo: Mareas                 # opcional
+harbor: <id del dispositivo>   # opcional; por defecto, el primero
+view: day                      # day (día) | month (mes)
+show: both                     # both (ambos) | text (texto) | chart (gráfico)
+layout: text_below             # text_below (texto debajo) | text_right (a la derecha)
+harbor_selector: true          # desplegable para cambiar de puerto
+title: Mareas                  # opcional
 ```
+
+- `layout` solo se aplica con `show: both`. Si la tarjeta es demasiado
+  estrecha para dos columnas, el texto se coloca debajo.
+- El desplegable de `harbor_selector` aparece cuando hay más de un puerto
+  configurado en la integración.
+- Los nombres en español de la versión 1.0 (`puerto`, `vista`, `mostrar`…)
+  siguen funcionando; el editor visual los cambia a los nuevos al guardar.
 
 También puedes añadirla desde **Editar panel → Añadir tarjeta → Mareas** y
 configurarla con el editor visual. Pulsa un día de la tabla mensual para verlo

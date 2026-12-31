@@ -5,17 +5,20 @@
  * Assistant crea cuando en un panel pones:
  *
  *   type: custom:mareas-card
- *   puerto: <id del dispositivo>   # opcional: si no, el primero
- *   vista: dia | mes               # opcional (por defecto: dia)
- *   mostrar: ambos | texto | grafico
- *   selector_puerto: true          # desplegable para cambiar de puerto
- *   titulo: "Mareas"               # opcional
+ *   harbor: <id del dispositivo>   # opcional: si no, el primero
+ *   view: day | month              # opcional (por defecto: day)
+ *   show: both | text | chart
+ *   layout: text_below | text_right  # solo con show: both
+ *   harbor_selector: true          # desplegable (si hay más de un puerto)
+ *   title: "Mareas"                # opcional
+ *
+ * Los nombres en español de la versión 1.0 (puerto, vista...) siguen valiendo.
  *
  * No usa librerías externas: los gráficos son SVG dibujados a mano.
  */
 
 const DOMINIO = "mareas_ihm";
-const VERSION = "1.0.0";
+const VERSION = "1.1.0";
 
 const TEXTOS = {
   es: {
@@ -25,7 +28,16 @@ const TEXTOS = {
     sinDatos: "Sin datos para este periodo.", cargando: "Cargando…",
     sinMes: "Activa «Crear el sensor de mareas del mes» en las opciones o navega con ◀ ▶.",
     carrera: "Carrera", proxima: "Próxima",
-    anterior: "Anterior", siguiente: "Siguiente",
+    anterior: "Anterior", siguiente: "Siguiente", puerto: "Puerto",
+    editor: {
+      harbor: "Puerto", view: "Vista inicial", show: "Mostrar", layout: "Disposición",
+      harbor_selector: "Permitir cambiar de puerto", title: "Título",
+      day: "Día", month: "Mes",
+      both: "Texto y gráfico", text: "Solo texto", chart: "Solo gráfico",
+      text_below: "Texto debajo de gráfico", text_right: "Texto a la derecha de gráfico",
+      ayudaDerecha: "Si la tarjeta es demasiado estrecha, el texto se coloca debajo.",
+      ayudaSelector: "El desplegable aparece cuando hay más de un puerto. Añade otro en Ajustes → Dispositivos y servicios → Mareas IHM.",
+    },
   },
   en: {
     titulo: "Tides", dia: "Day", mes: "Month", hoy: "Today", pleamar: "High tide",
@@ -34,9 +46,55 @@ const TEXTOS = {
     sinDatos: "No data for this period.", cargando: "Loading…",
     sinMes: "Enable the monthly sensor in the options or navigate with ◀ ▶.",
     carrera: "Range", proxima: "Next",
-    anterior: "Previous", siguiente: "Next",
+    anterior: "Previous", siguiente: "Next", puerto: "Harbor",
+    editor: {
+      harbor: "Harbor", view: "Initial view", show: "Show", layout: "Layout",
+      harbor_selector: "Allow switching harbor", title: "Title",
+      day: "Day", month: "Month",
+      both: "Text and chart", text: "Text only", chart: "Chart only",
+      text_below: "Text below chart", text_right: "Text to the right of chart",
+      ayudaDerecha: "If the card is too narrow, the text is placed below.",
+      ayudaSelector: "The drop-down appears when there is more than one harbor. Add another in Settings → Devices & services → Mareas IHM.",
+    },
   },
 };
+
+/** Textos en el idioma del usuario (inglés si no está traducido). */
+function textos(hass) {
+  const idioma = (hass?.locale?.language || hass?.language || "es").slice(0, 2);
+  return TEXTOS[idioma] || TEXTOS.en;
+}
+
+/* ------------------------------------------------------------------ */
+/*  Configuración                                                       */
+/* ------------------------------------------------------------------ */
+const CONFIG_DEFECTO = { view: "day", show: "both", layout: "text_below", harbor_selector: true };
+
+const VALORES = {
+  view: ["day", "month"],
+  show: ["both", "text", "chart"],
+  layout: ["text_below", "text_right"],
+};
+
+// Nombres y valores en español de la versión 1.0 -> los actuales.
+const CLAVES_ANTIGUAS = {
+  puerto: "harbor", vista: "view", mostrar: "show", selector_puerto: "harbor_selector", titulo: "title",
+};
+const VALORES_ANTIGUOS = {
+  view: { dia: "day", mes: "month" },
+  show: { ambos: "both", texto: "text", grafico: "chart" },
+};
+
+/** Traduce una configuración antigua y completa los valores por defecto. */
+function normalizarConfig(config) {
+  const nueva = {};
+  for (const [clave, valor] of Object.entries(config)) {
+    const actual = CLAVES_ANTIGUAS[clave];
+    if (!actual) nueva[clave] = valor;
+    else if (!(actual in config)) nueva[actual] = VALORES_ANTIGUOS[actual]?.[valor] ?? valor;
+  }
+  return { ...CONFIG_DEFECTO, ...nueva };
+}
 
 /* ------------------------------------------------------------------ */
 /*  Utilidades                                                          */
@@ -112,10 +170,11 @@ function curvaCoseno(extremos, paso) {
 /* ------------------------------------------------------------------ */
 /*  Gráfico SVG genérico                                                */
 /* ------------------------------------------------------------------ */
+const SEPARACION = 12; // px entre el gráfico y el texto en dos columnas
 const H = 210, M = { l: 38, r: 12, t: 18, b: 24 };
 
 function svgGrafico({ curva, xMax, marcasX, extremos = [], banda = null, ahora = null, etiquetas = true, ancho = 600 }) {
-  const W = Math.max(280, Math.round(ancho));
+  const W = Math.max(etiquetas ? 280 : 180, Math.round(ancho));
   const hs = curva.map((p) => p[1]).concat(extremos.map((e) => e.altura));
   const { lo, hi, marcas } = escalaY(Math.min(...hs), Math.max(...hs));
   const sx = (x) => M.l + (x / xMax) * (W - M.l - M.r);
@@ -195,16 +254,16 @@ class MareasCard extends HTMLElement {
   }
 
   static getStubConfig() {
-    return { vista: "dia", mostrar: "ambos", selector_puerto: true };
+    return { ...CONFIG_DEFECTO };
   }
 
   setConfig(config) {
-    this._config = { vista: "dia", mostrar: "ambos", selector_puerto: true, ...config };
-    if (!["dia", "mes"].includes(this._config.vista)) throw new Error("vista debe ser 'dia' o 'mes'");
-    if (!["ambos", "texto", "grafico"].includes(this._config.mostrar))
-      throw new Error("mostrar debe ser 'ambos', 'texto' o 'grafico'");
-    this._vista = this._config.vista;
-    this._puerto = this._config.puerto || null;
+    this._config = normalizarConfig(config);
+    for (const [clave, validos] of Object.entries(VALORES)) {
+      if (!validos.includes(this._config[clave])) throw new Error(`${clave}: ${validos.join(" | ")}`);
+    }
+    this._vista = this._config.view === "month" ? "mes" : "dia";
+    this._puerto = this._config.harbor || null;
     this._firma = "";
     this._render();
   }
@@ -230,8 +289,7 @@ class MareasCard extends HTMLElement {
   }
 
   get _t() {
-    const idioma = (this._hass?.locale?.language || this._hass?.language || "es").slice(0, 2);
-    return TEXTOS[idioma] || TEXTOS.en;
+    return textos(this._hass);
   }
 
   /** Busca los puertos (dispositivos) creados por la integración. */
@@ -319,8 +377,8 @@ class MareasCard extends HTMLElement {
       cuerpo = `<div class="aviso">${esc(t.sinPuertos)}</div>`;
     } else {
       const hoy = this._estado(p, "mareas_hoy")?.attributes?.fecha || fechaHoy(tz);
-      const verTexto = this._config.mostrar !== "grafico";
-      const verGrafico = this._config.mostrar !== "texto";
+      const verTexto = this._config.show !== "chart";
+      const verGrafico = this._config.show !== "text";
       let etiquetaPeriodo, esActual;
 
       if (this._vista === "dia") {
@@ -338,13 +396,13 @@ class MareasCard extends HTMLElement {
         cuerpo = this._htmlMes(r, hoy, verTexto, verGrafico);
       }
 
-      const selector = this._config.selector_puerto && lista.length > 1
-        ? `<select class="puerto" aria-label="Puerto">${lista.map((x) => `<option value="${esc(x.id)}" ${x.id === p.id ? "selected" : ""}>${esc(x.nombre)}</option>`).join("")}</select>`
+      const selector = this._config.harbor_selector && lista.length > 1
+        ? `<select class="puerto" aria-label="${t.puerto}">${lista.map((x) => `<option value="${esc(x.id)}" ${x.id === p.id ? "selected" : ""}>${esc(x.nombre)}</option>`).join("")}</select>`
         : `<span class="nombre-puerto">${esc(p.nombre)}</span>`;
 
       cabecera = `
         <div class="cab">
-          <div class="titulo">${esc(this._config.titulo || t.titulo)} · ${selector}</div>
+          <div class="titulo">${esc(this._config.title || t.titulo)} · ${selector}</div>
           <div class="pestanas" role="tablist">
             <button data-vista="dia" class="${this._vista === "dia" ? "activa" : ""}">${t.dia}</button>
             <button data-vista="mes" class="${this._vista === "mes" ? "activa" : ""}">${t.mes}</button>
@@ -362,12 +420,28 @@ class MareasCard extends HTMLElement {
     this._conectarEventos();
   }
 
+  /**
+   * Ancho (px) de la columna de texto si va a la derecha del gráfico, o 0 si
+   * va debajo (porque así se ha elegido o porque no caben las dos columnas).
+   */
+  _anchoTexto(ancho, minimoTotal) {
+    const { show, layout } = this._config;
+    return show === "both" && layout === "text_right" && this._ancho >= minimoTotal ? ancho : 0;
+  }
+
+  /** Coloca el texto debajo del gráfico o, si anchoTexto > 0, a su derecha. */
+  _componer(grafico, texto, anchoTexto) {
+    if (!anchoTexto || !grafico || !texto) return grafico + texto;
+    return `<div class="columnas" style="grid-template-columns: minmax(0, 1fr) ${anchoTexto}px"><div>${grafico}</div><div>${texto}</div></div>`;
+  }
+
   _htmlDia(r, esHoy, verTexto, verGrafico, p, tz) {
     const t = this._t;
     if (r.error) return `<div class="aviso">${esc(r.error)}</div>`;
     if (!r.datos) return `<div class="aviso">${t.cargando}</div>`;
     const { mareas = [], curva = [], minutos_dia: total = 1440 } = r.datos;
-    let html = "";
+    const anchoTexto = curva.length ? this._anchoTexto(185, 400) : 0;
+    let html = "", grafico = "", texto = "";
 
     if (esHoy) {
       const alt = this._estado(p, "altura_actual");
@@ -391,19 +465,19 @@ class MareasCard extends HTMLElement {
           ahora = { x, h: h0 + ((h1 - h0) * (x - x0)) / (x1 - x0 || 1) };
         }
       }
-      const g = svgGrafico({ curva, xMax: total, marcasX, extremos: mareas.map((m) => ({ ...m, x: m.minuto })), ahora, ancho: this._ancho });
+      const g = svgGrafico({ curva, xMax: total, marcasX, extremos: mareas.map((m) => ({ ...m, x: m.minuto })), ahora, ancho: this._ancho - (anchoTexto && anchoTexto + SEPARACION) });
       this._hover = { curva, sx: g.sx, sy: g.sy, W: g.W, fmt: (q) => `${String(Math.floor(q[0] / 60) % 24).padStart(2, "0")}:${String(Math.round(q[0] % 60)).padStart(2, "0")} · ${q[1].toFixed(2)} m` };
-      html += `<div class="caja-grafico">${g.svg}<div class="tooltip"></div></div>`;
+      grafico = `<div class="caja-grafico">${g.svg}<div class="tooltip"></div></div>`;
     }
 
     if (verTexto) {
-      if (!mareas.length) html += `<div class="aviso">${t.sinDatos}</div>`;
-      html += `<ul class="lista">${mareas.map((m) => `
+      if (!mareas.length) texto += `<div class="aviso">${t.sinDatos}</div>`;
+      texto += `<ul class="lista">${mareas.map((m) => `
         <li class="${m.tipo}"><span class="flecha">${m.tipo === "pleamar" ? "▲" : "▼"}</span>
           <span class="tipo">${m.tipo === "pleamar" ? t.pleamar : t.bajamar}</span>
           <span class="hora">${esc(m.hora)}</span><span class="alt">${m.altura.toFixed(2)} m</span></li>`).join("")}</ul>`;
     }
-    return html;
+    return html + this._componer(grafico, texto, anchoTexto);
   }
 
   _htmlMes(r, hoy, verTexto, verGrafico) {
@@ -415,7 +489,8 @@ class MareasCard extends HTMLElement {
     const { anio, mes } = r.sel;
     const nDias = new Date(Date.UTC(anio, mes, 0)).getUTCDate();
     const idioma = this._hass.locale?.language || "es";
-    let html = "";
+    const anchoTexto = this._anchoTexto(250, 450);
+    let grafico = "", texto = "";
 
     if (verGrafico) {
       const extremos = dias.flatMap((d) => {
@@ -429,7 +504,7 @@ class MareasCard extends HTMLElement {
         const n = +hoy.slice(8, 10);
         banda = [(n - 1) * 1440, n * 1440];
       }
-      const g = svgGrafico({ curva, xMax: nDias * 1440, marcasX, banda, etiquetas: false, ancho: this._ancho });
+      const g = svgGrafico({ curva, xMax: nDias * 1440, marcasX, banda, etiquetas: false, ancho: this._ancho - (anchoTexto && anchoTexto + SEPARACION) });
       this._hover = {
         curva, sx: g.sx, sy: g.sy, W: g.W,
         fmt: (q) => {
@@ -437,14 +512,14 @@ class MareasCard extends HTMLElement {
           return `${d}/${mes} ${String(Math.floor(mm / 60)).padStart(2, "0")}:${String(mm % 60).padStart(2, "0")} · ${q[1].toFixed(2)} m`;
         },
       };
-      html += `<div class="caja-grafico">${g.svg}<div class="tooltip"></div></div>`;
+      grafico = `<div class="caja-grafico">${g.svg}<div class="tooltip"></div></div>`;
     }
 
     if (verTexto) {
       const fmtDia = new Intl.DateTimeFormat(idioma, { weekday: "short", day: "numeric", timeZone: "UTC" });
       const celdas = (d, tipo) => d.mareas.filter((m) => m.tipo === tipo)
         .map((m) => `<span>${esc(m.hora)} <small>${m.altura.toFixed(2)}</small></span>`).join("");
-      html += `<div class="tabla-mes"><table>
+      texto = `<div class="tabla-mes"><table>
         <thead><tr><th></th><th class="pleamar">▲ ${t.pleamar}</th><th class="bajamar">▼ ${t.bajamar}</th><th>${t.carrera}</th></tr></thead>
         <tbody>${dias.map((d) => {
           const [a, m, n] = d.fecha.split("-").map(Number);
@@ -454,7 +529,7 @@ class MareasCard extends HTMLElement {
             <td class="c">${d.carrera != null ? d.carrera.toFixed(2) : "–"}</td></tr>`;
         }).join("")}</tbody></table></div>`;
     }
-    return html;
+    return this._componer(grafico, texto, anchoTexto);
   }
 
   _conectarEventos() {
@@ -578,6 +653,10 @@ const CSS = `
   .lista .flecha { font-size: .9em; } .lista .pleamar .flecha { color: var(--mareas-pleamar); } .lista .bajamar .flecha { color: var(--mareas-bajamar); }
   .lista .hora { font-weight: 500; font-variant-numeric: tabular-nums; } .lista .alt { text-align: right; color: var(--secondary-text-color); font-variant-numeric: tabular-nums; }
   .tabla-mes { max-height: 340px; overflow-y: auto; margin-top: 8px; }
+  .columnas { display: grid; column-gap: ${SEPARACION}px; align-items: center; }
+  .columnas .lista, .columnas .tabla-mes { margin-top: 0; }
+  .columnas .tabla-mes { max-height: ${H}px; }
+  .columnas .lista { font-size: .9em; } .columnas .lista li { grid-template-columns: 1.2em 1fr auto auto; column-gap: 6px; }
   table { width: 100%; border-collapse: collapse; font-size: .9em; color: var(--primary-text-color); font-variant-numeric: tabular-nums; }
   th { position: sticky; top: 0; background: var(--card-background-color, #fff); font-weight: 500; text-align: left; padding: 4px; border-bottom: 1px solid var(--divider-color); }
   th.pleamar { color: var(--mareas-pleamar); } th.bajamar { color: var(--mareas-bajamar); }
@@ -594,7 +673,7 @@ const CSS = `
 /* ------------------------------------------------------------------ */
 class MareasCardEditor extends HTMLElement {
   setConfig(config) {
-    this._config = config;
+    this._config = normalizarConfig(config);
     this._pintar();
   }
 
@@ -607,10 +686,6 @@ class MareasCardEditor extends HTMLElement {
     if (!this._hass || !this._config) return;
     if (!this._form) {
       this._form = document.createElement("ha-form");
-      this._form.computeLabel = (s) => ({
-        puerto: "Puerto", vista: "Vista inicial", mostrar: "Mostrar",
-        selector_puerto: "Permitir cambiar de puerto", titulo: "Título",
-      })[s.name] || s.name;
       this._form.addEventListener("value-changed", (ev) => {
         this.dispatchEvent(new CustomEvent("config-changed", { detail: { config: ev.detail.value }, bubbles: true, composed: true }));
       });
@@ -619,13 +694,24 @@ class MareasCardEditor extends HTMLElement {
     // Los puertos los sacamos de los dispositivos creados por la integración
     // (reutilizamos la misma función de búsqueda que la tarjeta).
     const puertos = MareasCard.prototype._puertos.call({ _hass: this._hass });
+    const t = textos(this._hass).editor;
+    const { show, layout } = this._config;
+    const desplegable = (name) => ({
+      name, selector: { select: { mode: "dropdown", options: VALORES[name].map((value) => ({ value, label: t[value] })) } },
+    });
+    this._form.computeLabel = (campo) => t[campo.name] || campo.name;
+    this._form.computeHelper = (campo) => {
+      if (campo.name === "harbor_selector" && puertos.length < 2) return t.ayudaSelector;
+      if (campo.name === "layout" && layout === "text_right") return t.ayudaDerecha;
+      return undefined;
+    };
     this._form.schema = [
-      { name: "puerto", selector: { select: { mode: "dropdown", options: puertos.map((p) => ({ value: p.id, label: p.nombre })) } } },
-      { name: "vista", selector: { select: { mode: "dropdown", options: [{ value: "dia", label: "Día" }, { value: "mes", label: "Mes" }] } } },
-      { name: "mostrar", selector: { select: { mode: "dropdown", options: [
-        { value: "ambos", label: "Texto y gráfico" }, { value: "texto", label: "Solo texto" }, { value: "grafico", label: "Solo gráfico" }] } } },
-      { name: "selector_puerto", selector: { boolean: {} } },
-      { name: "titulo", selector: { text: {} } },
+      { name: "harbor", selector: { select: { mode: "dropdown", options: puertos.map((p) => ({ value: p.id, label: p.nombre })) } } },
+      desplegable("view"),
+      desplegable("show"),
+      ...(show === "both" ? [desplegable("layout")] : []), // solo tiene sentido con las dos cosas
+      { name: "harbor_selector", selector: { boolean: {} } },
+      { name: "title", selector: { text: {} } },
     ];
     this._form.hass = this._hass;
     this._form.data = this._config;
